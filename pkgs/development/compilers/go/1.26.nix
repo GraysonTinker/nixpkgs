@@ -1,4 +1,5 @@
 {
+  stdenv,
   buildGo126Module,
   callPackage,
   fetchurl,
@@ -7,6 +8,9 @@
 
 let
   mkGoDerivation = callPackage ./generic.nix { };
+
+  # gccgo needs implementations per-OS but otherwise supports all arches GCC does
+  sourceBootstrapSupported = stdenv.hostPlatform.isLinux || stdenv.hostPlatform.isBSD;
 in
 mkGoDerivation (finalAttrs: {
   version = "1.26.11";
@@ -20,5 +24,5 @@ mkGoDerivation (finalAttrs: {
     ./go_no_vendor_checks-1.26.patch
   ];
   buildGoModule = buildGo126Module;
-  bootstrap = buildPackages.callPackage ./bootstrap124.nix { };
+  bootstrap = buildPackages.callPackage (if sourceBootstrapSupported then ./1.25.nix else ./bootstrap124.nix) { };
 })
