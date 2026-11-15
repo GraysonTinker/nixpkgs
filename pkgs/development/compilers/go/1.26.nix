@@ -2,6 +2,7 @@
   buildGo126Module,
   callPackage,
   fetchurl,
+  buildPackages,
 }:
 
 let
@@ -19,4 +20,5 @@ mkGoDerivation (finalAttrs: {
     ./go_no_vendor_checks-1.26.patch
   ];
   buildGoModule = buildGo126Module;
+  bootstrap = buildPackages.callPackage ./bootstrap124.nix { };
 })

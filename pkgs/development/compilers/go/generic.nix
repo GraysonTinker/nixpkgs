@@ -7,6 +7,7 @@
   mailcap,
   buildPackages,
   targetPackages,
+  gccgo,
   # for testing
   callPackage,
 }:
@@ -15,17 +16,21 @@ lib.extendMkDerivation {
   constructDrv = stdenv.mkDerivation;
   excludeDrvArgNames = [
     "buildGoModule"
+    "bootstrap"
+    "bootstrapOnly"
   ];
   extendDrvArgs =
     finalAttrs:
     {
       patches ? [ ],
+      bootstrap,
+      # Whether this toolchain is included solely for use in bootstrapping a later version
+      bootstrapOnly ? false,
+      # For tests only, which we don't care about when bootstrapping
       buildGoModule,
       ...
     }:
     let
-      goBootstrap = buildPackages.callPackage ./bootstrap124.nix { };
-
       isCross = !(lib.systems.equals stdenv.buildPlatform stdenv.hostPlatform);
     in
     {
@@ -39,7 +44,8 @@ lib.extendMkDerivation {
 
       depsTargetTarget = lib.optional stdenv.targetPlatform.isMinGW targetPackages.threads;
 
-      patches = [
+      # When bootstrapping, we want the toolchain unpatched for reproducibility + compatibility
+      patches = lib.optionals (!bootstrapOnly) ([
         (replaceVars ./iana-etc-1.25.patch {
           iana = iana-etc;
         })
@@ -57,7 +63,7 @@ lib.extendMkDerivation {
       ]
       ++ patches
       # Rebuild avoidance
-      ++ [ ./go-env-go_ldso.patch ];
+      ++ [ ./go-env-go_ldso.patch ]);
 
       env = {
         # These control the architectures we're building the toolchain itself for in make.bash.
@@ -70,6 +76,7 @@ lib.extendMkDerivation {
         GOHOSTARCH = stdenv.buildPlatform.go.GOARCH;
 
         GO386 = "softfloat"; # from Arch: don't assume sse2 on i686
+
         # Wasi does not support CGO
         # ppc64/linux CGO is incomplete/borked, and will likely not receive any further improvements
         # https://github.com/golang/go/issues/8912
@@ -77,7 +84,9 @@ lib.extendMkDerivation {
         CGO_ENABLED =
           if
             (
-              stdenv.targetPlatform.isWasi
+              # Turning off CGO is recommended for bootstrap: https://go.dev/doc/install/source#bootstrapFromSource
+              bootstrapOnly
+              || stdenv.targetPlatform.isWasi
               || (stdenv.targetPlatform.isPower64 && stdenv.targetPlatform.isBigEndian)
             )
           then
@@ -85,7 +94,8 @@ lib.extendMkDerivation {
           else
             1;
 
-        GOROOT_BOOTSTRAP = "${goBootstrap}/share/go";
+        # gccgo has stdenv compiled in as libgo. The regular toolchain doesn't and needs it's source files
+        GOROOT_BOOTSTRAP = if (bootstrap == gccgo) then bootstrap else "${bootstrap}/share/go";
       }
       // lib.optionalAttrs isCross {
         # Go's "target architecture" is our host, so these variables are the compilers for
@@ -126,10 +136,10 @@ lib.extendMkDerivation {
         runHook postInstall
       '';
 
-      disallowedReferences = [ goBootstrap ];
+      disallowedReferences = [ bootstrap ];
 
       passthru = {
-        inherit goBootstrap;
+        inherit bootstrap;
         tests = callPackage ./tests.nix {
           go = finalAttrs.finalPackage;
           inherit buildGoModule;
