@@ -39,10 +39,6 @@ lib.extendMkDerivation {
 
       depsTargetTarget = lib.optional stdenv.targetPlatform.isMinGW targetPackages.threads;
 
-      postPatch = ''
-        patchShebangs .
-      '';
-
       patches = [
         (replaceVars ./iana-etc-1.25.patch {
           iana = iana-etc;
@@ -115,43 +111,17 @@ lib.extendMkDerivation {
         ulimit -a
 
         pushd src
-        ./make.bash
+        bash make.bash -distpack
         popd
         runHook postBuild
       '';
 
-      preInstall = ''
-        # Contains the wrong perl shebang when cross compiling,
-        # since it is not used for anything we can deleted as well.
-        rm src/regexp/syntax/make_perl_groups.pl
-      ''
-      + (
-        let
-          inherit (finalAttrs.env)
-            GOHOSTOS
-            GOHOSTARCH
-            GOOS
-            GOARCH
-            ;
-          # Not equivalent to isCross; e.g. x86_64-linux vs. musl64 have the same GOOS/GOARCH
-          # Specifically exclude GOARM; it doesn't appear in the folder output names
-          isCrossGo = GOHOSTOS != GOOS || GOHOSTARCH != GOARCH;
-        in
-        # When we're cross-compiling to another OS or architecture, Go puts our architecture's binaries as bin/go{,fmt},
-        # and their binaries as bin/$goos_$goarch/go{,fmt}. We only want the host binaries, so when build/host GOOS/GOARCH differ,
-        # move the host binaries over the build binaries. Also remove other stuff just for the build platform.
-        lib.optionalString isCrossGo ''
-          mv bin/*_*/* bin
-          rmdir bin/*_*
-          rm -rf pkg/${GOHOSTOS}_${GOHOSTARCH} pkg/tool/${GOHOSTOS}_${GOHOSTARCH}
-        ''
-      );
-
       installPhase = ''
         runHook preInstall
-        mkdir -p $out/share/go
-        cp -a bin pkg src lib misc api doc go.env VERSION $out/share/go
-        mkdir -p $out/bin
+        mkdir -p $out/share $out/bin
+
+        tar -C $out/share -xf "pkg/distpack/go${finalAttrs.version}.$GOOS-$GOARCH.tar.gz"
+
         ln -s $out/share/go/bin/* $out/bin
         runHook postInstall
       '';
